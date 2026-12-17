@@ -99,6 +99,7 @@ docs/      API contract, threat model, results
 ## Limits
 
 - Streaming chat completions are rejected for now (`stream: true` returns 400).
+- Very long inputs (around 200 KB and up) can take longer than the detector timeout and are then blocked (fail closed). Rot13 and reversed-text checks run only on texts up to 20k characters.
 - Each gateway replica keeps its own audit chain; ship stdout to a write-once store for the cross-replica record.
 - Approvals live in memory: a restart drops pending ones.
 - The dataset and the mocks are mine, so the eval proves the controls work, not how often a real attacker gets

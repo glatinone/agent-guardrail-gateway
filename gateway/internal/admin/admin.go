@@ -32,7 +32,7 @@ func (a *Admin) Routes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Write(console)
+		w.Write(console) // nosemgrep: no-direct-write-to-responsewriter -- static embedded page, CSP set above
 	})
 	mux.Handle("GET /api/events", a.authed(a.events))
 	mux.Handle("GET /api/policy", a.authed(a.getPolicy))

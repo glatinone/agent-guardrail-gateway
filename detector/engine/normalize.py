@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 # Invisible or formatting characters that models read through but humans do not see.
 ZERO_WIDTH = set("​‌‍⁠⁡⁢⁣⁤﻿­᠎͏")
-BIDI = set("‪‫‬‭‮⁦⁧⁨⁩‎‏")
+BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f")
 TAG_START, TAG_END = 0xE0000, 0xE007F
 BLACK_FLAG = "\U0001F3F4"  # subdivision flags (England, Scotland, Wales) legitimately use tag characters
 

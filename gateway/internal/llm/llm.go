@@ -184,9 +184,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if resp.StatusCode/100 != 2 || decode(rb, &cres) != nil {
 		// Upstream errors carry no completion text to scan; pass them through.
 		finish("error", inFindings, "upstream status "+strconv.Itoa(resp.StatusCode))
-		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+		// Never reflect an upstream HTML content type to the client.
+		ct := resp.Header.Get("Content-Type")
+		if !strings.HasPrefix(ct, "application/json") {
+			ct = "text/plain; charset=utf-8"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(resp.StatusCode)
-		w.Write(rb)
+		w.Write(rb) // nosemgrep: no-direct-write-to-responsewriter -- JSON or text/plain with nosniff, never HTML
 		return
 	}
 

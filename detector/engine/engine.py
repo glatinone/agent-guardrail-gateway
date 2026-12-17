@@ -85,7 +85,8 @@ class Engine:
             views.append(View(nv.text, [], enc, span=(s, e), hidden=True))
             for dec2, _, _, enc2 in find_decoded(dec)[:4]:  # one more layer, e.g. base64 of hex
                 views.append(View(normalize(dec2).text, [], f"{enc}+{enc2}", span=(s, e), hidden=True))
-        if re.search(r"[a-z]{4}", base.text):
+        # shortcut: rot13/reversed payloads are short; past 20k chars these two views would double scan time. Upgrade: scan them per window.
+        if len(base.text) <= 20000 and re.search(r"[a-z]{4}", base.text):
             views.append(rot13(base))
             views.append(reversed_view(base))
         return views

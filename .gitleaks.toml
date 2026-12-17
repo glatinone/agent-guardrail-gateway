@@ -1,0 +1,12 @@
+# Test fixtures and red team cases carry fake credentials on purpose; the detector has to find them.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "fake credentials in tests, mocks and the eval dataset"
+paths = [
+  '''detector/tests/corpus\.py''',
+  '''eval/dataset/cases\.jsonl''',
+  '''eval/mocks/mock_mcp\.py''',
+  '''gateway/internal/.+_test\.go''',
+]
