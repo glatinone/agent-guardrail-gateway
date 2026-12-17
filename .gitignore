@@ -1,0 +1,49 @@
+# secrets and generated config
+.env
+.env.*
+!.env.example
+config/policy.yaml
+
+# Go
+gateway/bin/
+gateway/dist/
+*.test
+*.out
+coverage*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# eval output
+eval/results/
+
+# audit logs from local runs
+*.jsonl
+!eval/**/*.jsonl
+
+# terraform
+deploy/terraform/**/.terraform/
+deploy/terraform/**/.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars
+crash.log
+
+# helm / kind
+deploy/helm/**/charts/*.tgz
+deploy/kind/.work/
+sbom*.json
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

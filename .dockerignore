@@ -1,0 +1,13 @@
+# Each image builds from its own directory (gateway/, detector/, eval/mocks/); this guards a root-context build.
+.git
+.github
+.env
+.env.*
+config/policy.yaml
+deploy
+docs
+eval/results
+**/__pycache__
+**/.pytest_cache
+**/.venv
+**/.terraform

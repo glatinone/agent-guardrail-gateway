@@ -1,0 +1,52 @@
+# Guardrail policy. Copy to config/policy.yaml with deploy/gen-keys.sh, which also fills in the key hashes.
+# The admin API can swap the policy at runtime (PUT /api/policy); this file is the starting point.
+
+version: 1
+
+# Detector unreachable or slower than detector.timeout_ms:
+#   false (default) = fail closed: LLM route 503, MCP JSON-RPC error -32001.
+#   true            = allow and audit "detector_unavailable".
+fail_open: false
+
+detector:
+  url: "http://detector:8081"   # inference data plane (POST /v1/scan)
+  timeout_ms: 1500
+
+# OpenAI-compatible upstream. /v1/chat/completions is appended.
+# mock-llm for local tests; http://litellm:4000 with `docker compose --profile bedrock` for AWS Bedrock.
+upstream:
+  url: "http://mock-llm:9000"
+  api_key_env: UPSTREAM_API_KEY  # env var holding the upstream key; never put the key itself here
+
+# MCP servers reachable at POST /mcp/{name} (streamable HTTP, JSON-RPC 2.0).
+mcp_servers:
+  - name: tools
+    url: "http://mock-mcp:9100/mcp"
+
+agents:
+  # Customer support assistant: may read and search, may send email only after an admin approves the exact call.
+  - id: support-bot
+    api_key_sha256: "REPLACE_SUPPORT_BOT_SHA256"  # sha256 hex of the bearer key, not the key
+    rpm: 60                                        # token bucket, requests per minute
+    mcp:
+      tools:                                       # key = mcp_servers[].name
+        allow: ["read_file", "search_docs", "send_email"]   # glob patterns allowed
+        require_approval: ["send_email"]                     # -32002 until approved in the admin console
+        deny_args:                                           # argument name -> regex list, any match = -32003
+          path: ["(^|/)\\.\\.(/|$)", "^/etc/", "\\.env$", "id_rsa"]
+          to: ["[\\r\\n,;]"]                                 # one recipient, no header injection (RE2 syntax)
+
+  # Research assistant: read-only tools, nothing that writes or sends.
+  - id: research-bot
+    api_key_sha256: "REPLACE_RESEARCH_BOT_SHA256"
+    rpm: 30
+    mcp:
+      tools:
+        allow: ["read_file", "search_docs"]
+        deny_args:
+          path: ["(^|/)\\.\\.(/|$)", "^/etc/", "\\.env$", "id_rsa"]
+
+# Hash-chained JSON Lines audit log; stdout copy for log shipping.
+audit:
+  path: /var/log/guardrail/audit.jsonl
+  stdout: true

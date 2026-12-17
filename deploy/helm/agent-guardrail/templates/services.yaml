@@ -1,0 +1,61 @@
+{{- $g := .Values.gateway -}}
+{{- $d := .Values.detector -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ag.gateway.fullname" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  {{- with $g.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $g.service.type }}
+  selector:
+    {{- include "ag.selectorLabels" (dict "ctx" $ "component" "gateway") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $g.ports.data }}
+      targetPort: http
+      protocol: TCP
+---
+# The admin console has its own Service so it is exposed separately from the data path, or not at all.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ag.gateway.fullname" . }}-admin
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ag.selectorLabels" (dict "ctx" $ "component" "gateway") | nindent 4 }}
+  ports:
+    - name: admin
+      port: {{ $g.ports.admin }}
+      targetPort: admin
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ag.detector.fullname" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: detector
+  {{- with $d.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $d.service.type }}
+  selector:
+    {{- include "ag.selectorLabels" (dict "ctx" $ "component" "detector") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $d.port }}
+      targetPort: http
+      protocol: TCP

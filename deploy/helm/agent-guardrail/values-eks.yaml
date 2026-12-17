@@ -1,0 +1,76 @@
+# EKS production overlay: GPU detector, internal ALB ingress for the data path and the admin console,
+# IRSA role for Bedrock. Replace the <...> placeholders with terraform outputs (deploy/terraform/eks).
+#   helm upgrade --install guardrail deploy/helm/agent-guardrail -n agent-guardrail --create-namespace \
+#     -f deploy/helm/agent-guardrail/values-eks.yaml
+
+imageRegistry: ghcr.io/glatinone/agent-guardrail-gateway
+
+policy:
+  upstream:
+    # LiteLLM (or another AI Gateway) that routes to AWS Bedrock.
+    url: "http://litellm.ai-gateway.svc.cluster.local:4000"
+    api_key_env: UPSTREAM_API_KEY
+
+gateway:
+  existingSecret: agent-guardrail-gateway   # created by External Secrets from AWS Secrets Manager
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: "arn:aws:iam::111122223333:role/agent-guardrail-bedrock"   # terraform output gateway_role_arn
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+  ingress:
+    enabled: true
+    className: alb
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internal
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:ap-southeast-1:111122223333:certificate/REPLACE"
+      alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+      alb.ingress.kubernetes.io/group.name: agent-guardrail
+    hosts:
+      - host: guardrail.internal.example.com
+        paths: ["/"]
+  adminIngress:
+    enabled: true
+    className: alb
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internal
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:ap-southeast-1:111122223333:certificate/REPLACE"
+      alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+      alb.ingress.kubernetes.io/inbound-cidrs: 10.0.0.0/16
+      alb.ingress.kubernetes.io/group.name: agent-guardrail-admin
+    hosts:
+      - host: guardrail-admin.internal.example.com
+        paths: ["/"]
+  networkPolicy:
+    admin:
+      # ALB target-type ip sends traffic from the VPC subnets, so allow the VPC CIDR to reach the admin port.
+      cidrs:
+        - 10.0.0.0/16
+
+detector:
+  gpu:
+    enabled: true
+    image:
+      repository: ghcr.io/glatinone/agent-guardrail-gateway/detector-ml   # built with WITH_ML=1
+      tag: ""
+    model: protectai/deberta-v3-base-prompt-injection-v2
+    count: 1
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 9

@@ -1,0 +1,19 @@
+apiVersion: v2
+name: agent-guardrail
+description: Runtime guardrail for LLM apps and MCP tool servers. Gateway (control plane, admin console, data path) plus detector (inference data plane).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/glatinone/agent-guardrail-gateway
+sources:
+  - https://github.com/glatinone/agent-guardrail-gateway
+license: Apache-2.0
+keywords:
+  - llm
+  - guardrail
+  - mcp
+  - ai-gateway
+  - eks
+maintainers:
+  - name: Kiell Tampubolon

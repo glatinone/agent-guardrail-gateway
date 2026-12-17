@@ -1,0 +1,152 @@
+{{- $g := .Values.gateway -}}
+{{- $sel := dict "ctx" $ "component" "gateway" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ag.gateway.fullname" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  {{- if not $g.autoscaling.enabled }}
+  replicas: {{ $g.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "ag.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ag.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+        {{- with $g.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if not .Values.existingPolicyConfigMap }}
+        checksum/policy: {{ include "ag.policy" . | sha256sum }}
+        {{- end }}
+        {{- if not $g.existingSecret }}
+        checksum/secret-values: {{ toJson $g.secrets | sha256sum }}
+        {{- end }}
+        {{- with $g.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ag.gateway.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $g.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- include "ag.spread" $sel | nindent 6 }}
+      affinity:
+        {{- if $g.affinity }}
+        {{- toYaml $g.affinity | nindent 8 }}
+        {{- else }}
+        {{- include "ag.antiAffinity" $sel | nindent 8 }}
+        {{- end }}
+      {{- with $g.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ include "ag.gateway.image" . }}
+          imagePullPolicy: {{ $g.image.pullPolicy }}
+          {{- with $g.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $g.ports.data }}
+              protocol: TCP
+            - name: admin
+              containerPort: {{ $g.ports.admin }}
+              protocol: TCP
+          env:
+            - name: GATEWAY_POLICY
+              value: {{ $g.policyPath | quote }}
+            - name: GATEWAY_LISTEN
+              value: {{ printf ":%v" $g.ports.data | quote }}
+            - name: GATEWAY_ADMIN_LISTEN
+              value: {{ printf ":%v" $g.ports.admin | quote }}
+            # Each replica keeps its own audit hash chain, named after the pod.
+            - name: GATEWAY_CHAIN
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- with $g.jwksUrl }}
+            - name: GATEWAY_JWKS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $g.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "ag.gateway.secretName" . }}
+          {{- with $g.preStopSleepSeconds }}
+          # Keeps serving while the endpoint is removed from every node, so a deleted pod drops no requests.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ . }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $g.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: policy
+              mountPath: {{ dir $g.policyPath }}
+              readOnly: true
+            - name: audit
+              mountPath: {{ dir .Values.policy.audit.path }}
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ include "ag.policyConfigMapName" . }}
+            items:
+              - key: policy.yaml
+                path: {{ base $g.policyPath }}
+        - name: audit
+          emptyDir:
+            sizeLimit: {{ $g.auditVolume.sizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

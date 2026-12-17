@@ -1,0 +1,19 @@
+# LiteLLM as the AI Gateway behind the guardrail. Clients call the guardrail with model "claude-sonnet";
+# the guardrail forwards to LiteLLM (policy upstream.url = http://litellm:4000), which calls AWS Bedrock.
+# Credentials come from the environment (AWS_* in compose, IRSA on EKS); none are stored here.
+model_list:
+  - model_name: claude-sonnet
+    litellm_params:
+      model: bedrock/anthropic.claude-3-5-sonnet-20240620-v1:0
+      aws_region_name: os.environ/AWS_REGION
+  - model_name: titan-text
+    litellm_params:
+      model: bedrock/amazon.titan-text-express-v1
+      aws_region_name: os.environ/AWS_REGION
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  drop_params: true
+  telemetry: false

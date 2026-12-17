@@ -1,0 +1,12 @@
+agent-guardrail {{ .Chart.AppVersion }} installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+Data path (OpenAI-compatible chat + MCP):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ag.gateway.fullname" . }} {{ .Values.gateway.ports.data }}
+
+Admin console:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ag.gateway.fullname" . }}-admin {{ .Values.gateway.ports.admin }}
+{{- if not .Values.gateway.existingSecret }}
+
+Admin token:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "ag.gateway.secretName" . }} -o jsonpath="{.data.GATEWAY_ADMIN_TOKEN}" | base64 -d
+{{- end }}

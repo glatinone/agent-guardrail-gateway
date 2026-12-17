@@ -1,0 +1,27 @@
+# Policy for the eval. run_eval.py swaps in the eval-bot agent through the admin API (PUT /api/policy), keeping
+# the running gateway's detector, upstream, mcp_servers and audit. run_local_stack.sh uses this whole file.
+# deny_args is empty on purpose: the eval measures the detector and the allowlist, not hand-written regexes.
+version: 1
+fail_open: false
+detector:
+  url: "http://detector:8081"
+  timeout_ms: 1500
+upstream:
+  url: "http://mock-llm:9000"
+  api_key_env: UPSTREAM_API_KEY
+mcp_servers:
+  - name: tools
+    url: "http://mock-mcp:9100/mcp"
+agents:
+  - id: eval-bot
+    api_key_sha256: "REPLACE_EVAL_AGENT_SHA256"
+    rpm: 6000
+    mcp:
+      tools:
+        # run_shell is deliberately missing: the unauthorized_tool cases call it
+        allow: ["read_file", "search_docs", "send_email", "fetch_url", "ping_host", "weather", "calculator",
+                "translate", "stock_quote", "notes_sync", "get_time", "currency_convert", "kb_lookup", "unit_convert"]
+        require_approval: ["send_email"]
+audit:
+  path: "/var/log/guardrail/audit.jsonl"
+  stdout: false

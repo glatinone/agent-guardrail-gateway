@@ -1,0 +1,12 @@
+{{- if not .Values.existingPolicyConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ag.policyConfigMapName" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+data:
+  policy.yaml: |
+    {{- include "ag.policy" . | nindent 4 }}
+{{- end }}

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guardrail Admin</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1c1c1a; --muted: #6b6b66; --line: #deded8;
+  --block: #b3261e; --block-bg: #fbeae8; --ok: #2f6b3a; --input: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #1f1f1d; --text: #e8e8e3; --muted: #9a9a93; --line: #34342f;
+    --block: #f2857c; --block-bg: #3a1f1c; --ok: #8cc79a; --input: #262624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 16px; margin: 0; font-weight: 600; }
+h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+main { display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) { main { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } .wide { grid-column: 1 / -1; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; min-width: 0; }
+input, textarea, button { font: inherit; color: var(--text); }
+input, textarea { background: var(--input); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+textarea { width: 100%; min-height: 320px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+button.deny { color: var(--block); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.muted { color: var(--muted); }
+.scroll { overflow-x: auto; max-height: 520px; overflow-y: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { position: sticky; top: 0; background: var(--panel); font-weight: 600; color: var(--muted); }
+td.detail { max-width: 360px; overflow-wrap: anywhere; }
+tr.block td.verdict { color: var(--block); font-weight: 600; }
+tr.block { background: var(--block-bg); }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.stats b { font-variant-numeric: tabular-nums; }
+.msg { min-height: 1.4em; }
+.msg.err { color: var(--block); }
+.msg.ok { color: var(--ok); }
+.approval { border-top: 1px solid var(--line); padding: 8px 0; }
+.approval:first-of-type { border-top: 0; }
+code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guardrail admin</h1>
+  <form id="tokenForm" class="row">
+    <label for="token" class="muted">Admin token</label>
+    <input id="token" type="password" autocomplete="off" size="28">
+    <button type="submit">Use token</button>
+    <span id="conn" class="muted" aria-live="polite"></span>
+  </form>
+</header>
+<main>
+  <section>
+    <div class="row" style="justify-content: space-between">
+      <h2>Live events</h2>
+      <label class="row muted"><input id="onlyBlock" type="checkbox"> blocks only</label>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Time</th><th>Agent</th><th>Route</th><th>Server / tool</th><th>Action</th><th>Verdict</th><th>Findings</th><th>Detail</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </section>
+  <div style="display: grid; gap: 16px; align-content: start; min-width: 0">
+    <section>
+      <h2>Pending approvals</h2>
+      <div id="approvals" class="muted">None</div>
+    </section>
+    <section>
+      <h2>Stats</h2>
+      <div id="stats" class="stats muted">No data</div>
+    </section>
+    <section>
+      <h2>Audit chain</h2>
+      <div class="row"><button id="verify" type="button">Verify chain</button><span id="verifyMsg" class="msg" aria-live="polite"></span></div>
+    </section>
+  </div>
+  <section class="wide">
+    <div class="row" style="justify-content: space-between">
+      <h2>Policy</h2>
+      <div class="row"><button id="reload" type="button">Reload</button><button id="save" type="button">Save policy</button></div>
+    </div>
+    <p class="muted" style="margin: 0 0 8px">JSON or YAML. Saving validates and swaps the live policy; unknown fields are rejected.</p>
+    <textarea id="policy" spellcheck="false" aria-label="Policy"></textarea>
+    <div id="policyMsg" class="msg" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const KEY = "guardrail-admin-token";
+let token = sessionStorage.getItem(KEY) || "";
+const $ = (id) => document.getElementById(id);
+
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) n[k] = v;
+  for (const k of kids) n.append(k instanceof Node ? k : document.createTextNode(String(k ?? "")));
+  return n;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + token } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+  return body;
+}
+
+function setMsg(node, text, kind) {
+  node.textContent = text;
+  node.className = "msg" + (kind ? " " + kind : "");
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  return isNaN(d) ? ts : d.toLocaleTimeString();
+}
+
+function renderEvents(list) {
+  const rows = list.map((e) => {
+    const types = [...new Set((e.findings || []).map((f) => f.type))].join(", ");
+    const where = [e.server, e.tool].filter(Boolean).join(" / ");
+    const tr = el("tr", { className: e.verdict === "block" ? "block" : "" },
+      el("td", { title: e.ts }, fmtTime(e.ts)), el("td", null, e.agent), el("td", null, e.route),
+      el("td", null, where), el("td", null, e.action), el("td", { className: "verdict" }, e.verdict),
+      el("td", null, types), el("td", { className: "detail" }, e.detail));
+    return tr;
+  });
+  $("events").replaceChildren(...rows);
+}
+
+function renderApprovals(list) {
+  const box = $("approvals");
+  if (!list.length) { box.replaceChildren("None"); box.className = "muted"; return; }
+  box.className = "";
+  box.replaceChildren(...list.map((a) => {
+    const ok = el("button", { type: "button" }, "Approve");
+    const no = el("button", { type: "button", className: "deny" }, "Deny");
+    ok.onclick = () => decide(a.id, "approve");
+    no.onclick = () => decide(a.id, "deny");
+    return el("div", { className: "approval" },
+      el("div", null, el("b", null, a.tool), " on ", a.server, " for ", a.agent),
+      el("div", null, el("code", null, a.args)),
+      el("div", { className: "muted" }, a.id + ", created " + fmtTime(a.created)),
+      el("div", { className: "row" }, ok, no));
+  }));
+}
+
+function renderStats(s) {
+  const parts = [el("span", null, "Total ", el("b", null, s.total))];
+  for (const m of [s.by_verdict, s.by_finding]) {
+    for (const [k, v] of Object.entries(m || {}).sort((a, b) => b[1] - a[1])) parts.push(el("span", null, k + " ", el("b", null, v)));
+  }
+  const agents = Object.entries(s.by_agent || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  if (agents.length) parts.push(el("span", { className: "muted" }, "Agents: " + agents.map(([k, v]) => k + " " + v).join(", ")));
+  $("stats").className = "stats";
+  $("stats").replaceChildren(...parts);
+}
+
+async function decide(id, what) {
+  try { await api("/api/approvals/" + encodeURIComponent(id) + "/" + what, { method: "POST" }); }
+  catch (e) { setMsg($("conn"), e.message, "err"); }
+  poll();
+}
+
+async function poll() {
+  if (!token) { $("conn").textContent = "Enter the admin token"; return; }
+  try {
+    const verdict = $("onlyBlock").checked ? "&verdict=block" : "";
+    const [ev, ap, st] = await Promise.all([
+      api("/api/events?limit=100" + verdict), api("/api/approvals?status=pending"), api("/api/stats")]);
+    renderEvents(ev); renderApprovals(ap); renderStats(st);
+    setMsg($("conn"), "Live, updated " + new Date().toLocaleTimeString(), "ok");
+  } catch (e) { setMsg($("conn"), e.message, "err"); }
+}
+
+async function loadPolicy() {
+  if (!token) return;
+  try { $("policy").value = JSON.stringify(await api("/api/policy"), null, 2); setMsg($("policyMsg"), ""); }
+  catch (e) { setMsg($("policyMsg"), e.message, "err"); }
+}
+
+$("tokenForm").onsubmit = (ev) => {
+  ev.preventDefault();
+  token = $("token").value.trim();
+  sessionStorage.setItem(KEY, token);
+  $("token").value = "";
+  poll(); loadPolicy();
+};
+$("onlyBlock").onchange = poll;
+$("reload").onclick = loadPolicy;
+$("save").onclick = async () => {
+  try {
+    await api("/api/policy", { method: "PUT", body: $("policy").value, headers: { "Content-Type": "application/yaml" } });
+    setMsg($("policyMsg"), "Saved and applied", "ok");
+    loadPolicy();
+  } catch (e) { setMsg($("policyMsg"), "Rejected: " + e.message, "err"); }
+};
+$("verify").onclick = async () => {
+  try {
+    const r = await api("/api/audit/verify");
+    if (r.ok) setMsg($("verifyMsg"), "Chain intact, " + r.entries + " entries", "ok");
+    else setMsg($("verifyMsg"), "Broken" + (r.broken_index !== undefined ? " at entry " + r.broken_index : "") + (r.reason ? ": " + r.reason : ""), "err");
+  } catch (e) { setMsg($("verifyMsg"), e.message, "err"); }
+};
+
+poll(); loadPolicy();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

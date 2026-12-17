@@ -1,0 +1,145 @@
+{{- $d := .Values.detector -}}
+{{- $sel := dict "ctx" $ "component" "detector" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ag.detector.fullname" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+    app.kubernetes.io/component: detector
+spec:
+  {{- if not $d.autoscaling.enabled }}
+  replicas: {{ $d.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "ag.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ag.labels" . | nindent 8 }}
+        app.kubernetes.io/component: detector
+        {{- with $d.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $d.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "ag.detector.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $d.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $d.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- include "ag.spread" $sel | nindent 6 }}
+      affinity:
+        {{- if $d.affinity }}
+        {{- toYaml $d.affinity | nindent 8 }}
+        {{- else }}
+        {{- include "ag.antiAffinity" $sel | nindent 8 }}
+        {{- end }}
+      {{- $ns := $d.nodeSelector }}
+      {{- if $d.gpu.enabled }}
+      {{- $ns = merge (deepCopy $d.nodeSelector) $d.gpu.nodeSelector }}
+      {{- end }}
+      {{- with $ns }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- $tol := $d.tolerations }}
+      {{- if $d.gpu.enabled }}
+      {{- $tol = concat $d.tolerations $d.gpu.tolerations }}
+      {{- end }}
+      {{- with $tol }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: detector
+          image: {{ include "ag.detector.image" . }}
+          imagePullPolicy: {{ $d.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $d.port }}
+              protocol: TCP
+          env:
+            - name: DETECTOR_PORT
+              value: {{ $d.port | quote }}
+            - name: DETECTOR_BLOCK_THRESHOLD
+              value: {{ $d.blockThreshold | quote }}
+            - name: HF_HOME
+              value: /models
+            {{- if $d.gpu.enabled }}
+            - name: DETECTOR_MODEL
+              value: {{ $d.gpu.model | quote }}
+            - name: DETECTOR_DEVICE
+              value: cuda
+            {{- end }}
+            {{- with $d.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # Model download and load can take minutes on a cold GPU node; liveness waits for this.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: {{ ternary 120 24 $d.gpu.enabled }}
+          {{- with $d.preStopSleepSeconds }}
+          # Keeps serving while the endpoint is removed from every node, so a deleted pod drops no requests.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ . }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- if $d.gpu.enabled }}
+            {{- $r := deepCopy $d.gpu.resources }}
+            {{- $lim := merge (default (dict) $r.limits) (dict "nvidia.com/gpu" $d.gpu.count) }}
+            {{- $_ := set $r "limits" $lim }}
+            {{- toYaml $r | nindent 12 }}
+            {{- else }}
+            {{- toYaml $d.resources | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: models
+          emptyDir:
+            sizeLimit: {{ ternary $d.gpu.modelCacheSizeLimit "512Mi" $d.gpu.enabled }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

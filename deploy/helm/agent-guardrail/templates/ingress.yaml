@@ -1,0 +1,46 @@
+{{- $g := .Values.gateway -}}
+{{- range $kind := list "ingress" "adminIngress" }}
+{{- $ing := index $g $kind }}
+{{- if $ing.enabled }}
+{{- $isAdmin := eq $kind "adminIngress" }}
+{{- $svc := ternary (printf "%s-admin" (include "ag.gateway.fullname" $)) (include "ag.gateway.fullname" $) $isAdmin }}
+{{- $port := ternary $g.ports.admin $g.ports.data $isAdmin }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "ag.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  {{- with $ing.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ing.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $ing.hosts }}
+    - {{- with .host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $svc }}
+                port:
+                  number: {{ $port }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

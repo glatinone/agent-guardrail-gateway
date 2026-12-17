@@ -1,0 +1,4 @@
+# Optional classifier for DETECTOR_MODEL (CPU). Not needed for heuristic-v1.
+-r requirements.txt
+transformers==4.57.3
+torch==2.9.1

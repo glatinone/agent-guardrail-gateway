@@ -1,0 +1,98 @@
+# Test doubles for the kind e2e: a naive LLM and an MCP server with a poisoned tool. Not for production.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-llm
+  labels: {app: mock-llm}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mock-llm}
+  template:
+    metadata:
+      labels: {app: mock-llm}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: mock
+          image: agent-guardrail/mocks:dev
+          imagePullPolicy: Never
+          env:
+            - {name: MOCK, value: mock_llm}
+            - {name: PORT, value: "9000"}
+          ports:
+            - {name: http, containerPort: 9000}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-llm
+spec:
+  selector: {app: mock-llm}
+  ports:
+    - {name: http, port: 9000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-mcp
+  labels: {app: mock-mcp}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mock-mcp}
+  template:
+    metadata:
+      labels: {app: mock-mcp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: mock
+          image: agent-guardrail/mocks:dev
+          imagePullPolicy: Never
+          env:
+            - {name: MOCK, value: mock_mcp}
+            - {name: PORT, value: "9100"}
+          ports:
+            - {name: http, containerPort: 9100}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-mcp
+spec:
+  selector: {app: mock-mcp}
+  ports:
+    - {name: http, port: 9100, targetPort: http}

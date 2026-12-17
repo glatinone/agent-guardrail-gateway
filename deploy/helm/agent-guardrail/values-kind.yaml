@@ -1,0 +1,48 @@
+# kind overlay: small replicas, no GPU, no HPA (no metrics-server), images loaded with `kind load`.
+# deploy/kind/e2e.sh adds the agents (with freshly generated key hashes) in a second values file.
+
+imageRegistry: agent-guardrail
+
+policy:
+  upstream:
+    url: "http://mock-llm:9000"
+    api_key_env: UPSTREAM_API_KEY
+  mcp_servers:
+    - name: tools
+      url: "http://mock-mcp:9100/mcp"
+
+gateway:
+  replicaCount: 2
+  image:
+    tag: dev
+    pullPolicy: Never
+  autoscaling:
+    enabled: false
+  pdb:
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+detector:
+  replicaCount: 2
+  image:
+    tag: dev
+    pullPolicy: Never
+  gpu:
+    enabled: false
+  autoscaling:
+    enabled: false
+  pdb:
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi

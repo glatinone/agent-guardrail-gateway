@@ -1,0 +1,220 @@
+# Default values: production-shaped (3 replicas per tier, zone spread, PDB, HPA, NetworkPolicy).
+# values-eks.yaml adds GPU, ALB and IRSA; values-kind.yaml shrinks it for a laptop-sized cluster.
+
+nameOverride: ""
+fullnameOverride: ""
+
+imageRegistry: ghcr.io/glatinone/agent-guardrail-gateway
+imagePullSecrets: []
+
+commonLabels: {}
+
+# Policy served to the gateway (config/policy.example.yaml documents every field).
+# detector.url is filled in with the in-cluster detector Service when left empty.
+policy:
+  version: 1
+  fail_open: false
+  detector:
+    url: ""
+    timeout_ms: 1500
+  upstream:
+    url: "http://litellm:4000"
+    api_key_env: UPSTREAM_API_KEY
+  mcp_servers: []
+  agents: []
+  audit:
+    path: /var/log/guardrail/audit.jsonl
+    stdout: true
+
+# Use a ConfigMap you manage instead of rendering `policy` (key: policy.yaml).
+existingPolicyConfigMap: ""
+
+gateway:
+  replicaCount: 3
+  image:
+    repository: ""          # defaults to <imageRegistry>/gateway
+    tag: ""                 # defaults to the chart appVersion
+    pullPolicy: IfNotPresent
+  # The gateway reads the policy from this path; the ConfigMap is mounted read-only there.
+  policyPath: /etc/guardrail/policy.yaml
+  args: []
+  env: []
+
+  ports:
+    data: 8080
+    admin: 8090
+
+  # Secret with GATEWAY_ADMIN_TOKEN, GATEWAY_JWT_SECRET (optional) and UPSTREAM_API_KEY (optional).
+  # Set existingSecret to use one managed elsewhere (External Secrets, Sealed Secrets, CSI driver).
+  existingSecret: ""
+  secrets:
+    adminToken: ""          # generated once and kept across upgrades when empty
+    jwtSecret: ""
+    upstreamApiKey: ""
+  jwksUrl: ""
+
+  service:
+    type: ClusterIP
+    annotations: {}
+
+  serviceAccount:
+    create: true
+    name: ""
+    # IRSA: eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<bedrock-invoke-role>
+    annotations: {}
+
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: guardrail.example.internal
+        paths: ["/"]
+    tls: []
+
+  adminIngress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: guardrail-admin.example.internal
+        paths: ["/"]
+    tls: []
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+  pdb:
+    enabled: true
+    minAvailable: 2
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+  auditVolume:
+    sizeLimit: 1Gi
+
+  networkPolicy:
+    # Data port 8080: empty list = reachable from anywhere (the ALB or AI Gateway in front).
+    dataFrom: []
+    # Admin port 8090: only these sources. Empty = only pods in the release namespace.
+    admin:
+      namespaceSelector: {}
+      #   matchLabels:
+      #     kubernetes.io/metadata.name: platform-admin
+      cidrs: []
+      #   - 10.0.0.0/8
+
+detector:
+  replicaCount: 3
+  image:
+    repository: ""          # defaults to <imageRegistry>/detector
+    tag: ""
+    pullPolicy: IfNotPresent
+  port: 8081
+  blockThreshold: "0.8"
+  env: []
+
+  gpu:
+    enabled: false
+    # Image with the ML extras (detector/Dockerfile --build-arg WITH_ML=1). Empty = same image as above.
+    image:
+      repository: ""
+      tag: ""
+    model: protectai/deberta-v3-base-prompt-injection-v2
+    count: 1
+    nodeSelector:
+      nvidia.com/gpu.present: "true"
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: "1"
+        memory: 4Gi
+      limits:
+        cpu: "4"
+        memory: 12Gi
+    modelCacheSizeLimit: 10Gi
+
+  service:
+    type: ClusterIP
+    annotations: {}
+
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 70
+
+  pdb:
+    enabled: true
+    minAvailable: 2
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+
+  networkPolicy:
+    # Extra sources allowed to reach the detector besides the gateway pods (for example Prometheus).
+    extraFrom: []
+
+networkPolicy:
+  enabled: true
+
+topologySpread:
+  zoneKey: topology.kubernetes.io/zone
+  hostKey: kubernetes.io/hostname
+  maxSkew: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault

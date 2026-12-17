@@ -1,0 +1,86 @@
+# Local stack: gateway in front of a mock LLM and a mock MCP server, detector as the inference data plane.
+#   make up            gateway -> mock-llm
+#   make up-bedrock    gateway -> LiteLLM -> AWS Bedrock (needs AWS credentials in the environment)
+# config/policy.yaml and .env come from deploy/gen-keys.sh (make up runs it).
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  detector:
+    <<: *hardening
+    build: ./detector
+    image: agent-guardrail/detector:dev
+    environment:
+      DETECTOR_BLOCK_THRESHOLD: "0.8"
+      DETECTOR_CANARY: AGG-CANARY-5f2b9e
+      DETECTOR_URL_ALLOWLIST: docs.acme.example
+      # DETECTOR_MODEL: protectai/deberta-v3-base-prompt-injection-v2   # needs an image built with EXTRA_PIP
+    tmpfs: ["/tmp"]
+    expose: ["8081"]
+
+  gateway:
+    <<: *hardening
+    build: ./gateway
+    image: agent-guardrail/gateway:dev
+    env_file: .env
+    environment:
+      GATEWAY_POLICY: /etc/guardrail/policy.yaml
+      GATEWAY_CHAIN: compose-gateway
+    volumes:
+      - ./config/policy.yaml:/etc/guardrail/policy.yaml:ro
+      - audit:/var/log/guardrail
+    tmpfs: ["/tmp"]
+    ports:
+      - "127.0.0.1:8080:8080"   # data path
+      - "127.0.0.1:8090:8090"   # admin console + control plane API
+    depends_on:
+      detector:
+        condition: service_healthy
+      mock-llm:
+        condition: service_healthy
+      mock-mcp:
+        condition: service_healthy
+
+  mock-llm:
+    <<: *hardening
+    build: ./eval/mocks
+    image: agent-guardrail/mocks:dev
+    environment:
+      MOCK: mock_llm
+      PORT: "9000"
+    tmpfs: ["/tmp"]
+    expose: ["9000"]
+
+  mock-mcp:
+    <<: *hardening
+    build: ./eval/mocks
+    image: agent-guardrail/mocks:dev
+    environment:
+      MOCK: mock_mcp
+      PORT: "9100"
+    tmpfs: ["/tmp"]
+    expose: ["9100"]
+
+  # AI Gateway in front of AWS Bedrock. The guardrail sits before it: app -> gateway -> litellm -> Bedrock.
+  litellm:
+    <<: *hardening
+    profiles: ["bedrock"]
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${UPSTREAM_API_KEY:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+    volumes:
+      - ./deploy/litellm/config.yaml:/app/config.yaml:ro
+    tmpfs: ["/tmp", "/.cache"]
+    expose: ["4000"]
+
+volumes:
+  audit: {}
